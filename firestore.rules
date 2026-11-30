@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Replace both emails (lowercase) with the two accounts you create in Firebase Authentication.
+    function known() {
+      return request.auth != null
+        && request.auth.token.email in ['owner@example.com', 'client@example.com'];
+    }
+    function isOwner() {
+      return request.auth != null && request.auth.token.email == 'owner@example.com';
+    }
+
+    // Schedule and shop: both can read, only the owner can change.
+    match /config/{doc} {
+      allow read: if known();
+      allow write: if isOwner();
+    }
+    // Points awarded or deducted: only the owner.
+    match /awards/{doc} {
+      allow read: if known();
+      allow write: if isOwner();
+    }
+    // Task claims and purchases: either person can create, only the owner can edit or delete.
+    match /claims/{doc} {
+      allow read: if known();
+      allow create: if known();
+      allow update, delete: if isOwner();
+    }
+    match /purchases/{doc} {
+      allow read: if known();
+      allow create: if known();
+      allow update, delete: if isOwner();
+    }
+    // Each person's private settings (the owner PIN).
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

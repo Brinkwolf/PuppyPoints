@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PuppyPoints</title>
+<style>
+:root{--bg:#fff7ef;--card:#fff;--ink:#2d2118;--mute:#8a7667;--acc:#e07a3f;--acc2:#fbe3d2;--ok:#3d8f5a;--bad:#c4473a;--line:#ecdccd;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1511;--card:#271e18;--ink:#f5e9de;--mute:#a8927f;--acc:#f0925a;--acc2:#3a2a1f;--ok:#6cc58a;--bad:#ee7b6d;--line:#3a2d24}}
+:root[data-theme="dark"]{--bg:#1c1511;--card:#271e18;--ink:#f5e9de;--mute:#a8927f;--acc:#f0925a;--acc2:#3a2a1f;--ok:#6cc58a;--bad:#ee7b6d;--line:#3a2d24}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:22px;margin:0}
+.bal{background:var(--acc);color:#fff;border-radius:999px;padding:6px 14px;font-weight:700;white-space:nowrap}
+nav{display:flex;gap:6px;margin:14px 0;overflow-x:auto}
+nav button{flex:1;min-width:max-content;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer}
+nav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sub{color:var(--mute);font-size:13px}
+.pts{font-weight:700;color:var(--acc)}
+button.b{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+button.b:disabled{opacity:.4;cursor:default}
+button.g{background:var(--acc2);color:var(--ink)}
+button.x{background:none;border:0;color:var(--bad);cursor:pointer;font:inherit}
+input[type=text],input[type=number],input[type=time]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
+.days{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+.days button{border:1px solid var(--line);background:var(--bg);color:var(--mute);border-radius:8px;padding:4px 7px;font:inherit;font-size:13px;cursor:pointer}
+.days button.on{background:var(--acc2);color:var(--ink);border-color:var(--acc)}
+.flex{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+h2{font-size:16px;margin:18px 0 4px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:8px 0}
+.day{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border:1px solid transparent;border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.day.today{border-color:var(--acc);font-weight:700}
+.day.sel{background:var(--acc);color:#fff}
+.day i{width:5px;height:5px;border-radius:50%}
+.day i.dot{background:var(--acc)}
+.day.sel i.dot{background:#fff}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:14px}
+</style>
+</head>
+<body>
+<main id="app"><p class="sub">Loading…</p></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,collection,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {OWNER_EMAIL,firebaseConfig} from "./firebase-config.js";
+
+const fbApp=initializeApp(firebaseConfig),auth=getAuth(fbApp),fdb=getFirestore(fbApp);
+const snapOf=s=>({exists:s.exists(),data:()=>s.data()});
+const db={
+  doc:p=>{const r=doc(fdb,...p.split("/"));return{
+    set:d=>setDoc(r,d),update:d=>updateDoc(r,d),delete:()=>deleteDoc(r),
+    get:()=>getDoc(r).then(snapOf),onSnapshot:(n,e)=>onSnapshot(r,s=>n(snapOf(s)),e)}},
+  collection:p=>{const r=collection(fdb,p);return{
+    onSnapshot:(n,e)=>onSnapshot(r,q=>n({docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}),e)}}
+};
+
+const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const S={tasks:[],items:[],claims:{},awards:{},purchases:{},owner:false,asClient:false,tab:null,confirm:null,loaded:0,user:null,lemail:"",lpass:"",pin:null,unlocked:false,pinMode:null,pinText:"",pinOld:"",uid:null,today:"",sel:"",cal:{y:new Date().getFullYear(),m:new Date().getMonth()},
+ draft:{title:"",time:"",points:5,days:[1,2,3,4,5],rep:false,iname:"",icost:10,bpts:5,blabel:""}};
+let toastT=null;
+const app=document.getElementById("app");
+
+function h(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  for(const k in (attrs||{})){
+    const v=attrs[k];
+    if(k==="class")e.className=v;
+    else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);
+    else if(v===true)e.setAttribute(k,"");
+    else if(v!==false&&v!=null)e.setAttribute(k,v);
+  }
+  for(const c of kids.flat(Infinity))if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)));
+  return e;
+}
+function toast(m){
+  let t=document.querySelector(".toast");if(t)t.remove();
+  t=h("div",{class:"toast"},m);document.body.append(t);
+  clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),2600);
+}
+const uid=()=>Math.random().toString(36).slice(2,9);
+const pad=n=>String(n).padStart(2,"0");
+function dateKey(d=new Date()){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+async function save(fn){try{await fn()}catch(e){toast("Couldn’t save: "+((e&&e.message)||"try again"))}}
+
+const balance=()=>Object.values(S.awards).reduce((a,x)=>a+(+x.points||0),0)-Object.values(S.purchases).reduce((a,x)=>a+(+x.cost||0),0);
+const saveTasks=()=>save(()=>db.doc("config/schedule").set({tasks:S.tasks}));
+const saveItems=()=>save(()=>db.doc("config/shop").set({items:S.items}));
+
+const keyOf=(y,m,d)=>y+"-"+pad(m+1)+"-"+pad(d);
+function parseKey(k){const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d)}
+function tasksOn(k){
+  const dow=parseKey(k).getDay();
+  return S.tasks.filter(t=>t.date?t.date===k:(t.days||[]).includes(dow)).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
+}
+const dayTitle=k=>(k===S.today?"Today · ":"")+parseKey(k).toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"});
+function calendar(){
+  const {y,m}=S.cal,first=new Date(y,m,1),total=new Date(y,m+1,0).getDate(),lead=first.getDay();
+  const move=dm=>{const d=new Date(y,m+dm,1);S.cal={y:d.getFullYear(),m:d.getMonth()};render()};
+  const cells=[];
+  for(let i=0;i<lead;i++)cells.push(h("div"));
+  for(let d=1;d<=total;d++){
+    const k=keyOf(y,m,d),cnt=tasksOn(k).length;
+    cells.push(h("button",{class:"day"+(k===S.today?" today":"")+(k===S.sel?" sel":""),onclick:()=>{S.sel=k;S.confirm=null;render()}},h("span",null,d),h("i",{class:cnt?"dot":""})));
+  }
+  return h("div",{class:"card"},
+    h("div",{class:"row"},h("button",{class:"x",style:"color:var(--acc)",onclick:()=>move(-1)},"‹"),
+      h("strong",null,first.toLocaleDateString(undefined,{month:"long",year:"numeric"})),
+      h("button",{class:"x",style:"color:var(--acc)",onclick:()=>move(1)},"›")),
+    h("div",{class:"cal"},DAYS.map(x=>h("div",{class:"sub",style:"text-align:center"},x[0])),cells),
+    h("button",{class:"x",style:"color:var(--acc)",onclick:()=>{S.sel=S.today;const t=new Date();S.cal={y:t.getFullYear(),m:t.getMonth()};render()}},"Jump to today"));
+}
+
+/* ---------- views ---------- */
+function todayView(){
+  const dk=S.sel,list=tasksOn(dk);
+  return [calendar(),h("h2",null,dayTitle(dk)),
+    !list.length&&h("p",{class:"sub"},"Nothing scheduled."),
+    list.map(t=>{
+      const id=dk+"_"+t.id,c=S.claims[id],a=S.awards[id];
+      let right;
+      if(a)right=a.points>0?h("span",{class:"ok"},"+"+a.points+" pts"):h("span",{class:"bad"},"Not awarded");
+      else if(c)right=h("span",{class:"sub"},"Waiting for approval…");
+      else if(dk!==S.today)right=h("span",{class:"sub"},dk<S.today?"Missed":"Upcoming");
+      else right=h("button",{class:"b",onclick:()=>save(()=>db.doc("claims/"+id).set({taskId:t.id,title:t.title,date:dk,ts:Date.now()}))},"Done!");
+      return h("div",{class:"card row"},h("div",null,h("div",null,t.title),h("div",{class:"sub"},(t.time||"Anytime")+" · worth "+t.points+" pts")),right);
+    })];
+}
+function shopView(){
+  const bal=balance();
+  return [h("h2",null,"Rewards"),
+    !S.items.length&&h("p",{class:"sub"},"The shop is empty for now."),
+    S.items.map(it=>{
+      const can=bal>=it.cost,asking=S.confirm===it.id;
+      return h("div",{class:"card row"},h("div",null,h("div",null,it.name),h("div",{class:"pts"},it.cost+" pts")),
+        h("button",{class:"b"+(asking?"":" g"),disabled:!can,onclick:()=>{
+          if(!asking){S.confirm=it.id;render();return}
+          S.confirm=null;const id=uid();
+          save(()=>db.doc("purchases/"+id).set({itemId:it.id,name:it.name,cost:it.cost,ts:Date.now(),fulfilled:false}));
+          toast("Bought: "+it.name);
+        }},can?(asking?"Tap again to buy":"Buy"):"Not enough"));
+    })];
+}
+function logView(){
+  const rows=[];
+  for(const [id,a] of Object.entries(S.awards)){
+    const c=S.claims[id];
+    rows.push({ts:a.ts||0,left:a.label||(c&&c.title)||"Task",right:a.points>0?h("span",{class:"ok"},"+"+a.points):h("span",{class:"bad"},a.points<0?"−"+Math.abs(a.points):"0"),sub:c?c.date:""});
+  }
+  for(const p of Object.values(S.purchases))
+    rows.push({ts:p.ts||0,left:p.name,right:h("span",{class:"bad"},"−"+p.cost),sub:p.fulfilled?"Fulfilled":"Purchased"});
+  rows.sort((a,b)=>b.ts-a.ts);
+  return [h("h2",null,"History"),!rows.length&&h("p",{class:"sub"},"Nothing yet."),
+    rows.slice(0,60).map(r=>h("div",{class:"card row"},h("div",null,h("div",null,r.left),h("div",{class:"sub"},r.sub)),r.right))];
+}
+
+/* ---------- owner views ---------- */
+function reviewView(){
+  const pending=Object.entries(S.claims).filter(([id])=>!S.awards[id]).sort((a,b)=>a[1].ts-b[1].ts);
+  const toFill=Object.entries(S.purchases).filter(([,p])=>!p.fulfilled).sort((a,b)=>a[1].ts-b[1].ts);
+  const d=S.draft;
+  return [h("h2",null,"Waiting for approval"),
+    !pending.length&&h("p",{class:"sub"},"All caught up."),
+    pending.map(([id,c])=>{
+      const t=S.tasks.find(x=>x.id===c.taskId);
+      const inp=h("input",{type:"number",min:"0",value:t?t.points:0,style:"width:70px"});
+      const give=p=>save(()=>db.doc("awards/"+id).set({points:p,ts:Date.now()}));
+      return h("div",{class:"card"},h("div",null,c.title),h("div",{class:"sub"},c.date),
+        h("div",{class:"flex",style:"margin-top:8px"},inp,h("span",{class:"sub"},"pts"),
+          h("button",{class:"b",onclick:()=>give(Math.max(0,+inp.value||0))},"Award"),
+          h("button",{class:"b g",onclick:()=>give(0)},"Skip")));
+    }),
+    h("h2",null,"Rewards to deliver"),
+    !toFill.length&&h("p",{class:"sub"},"Nothing pending."),
+    toFill.map(([id,p])=>h("div",{class:"card row"},h("div",null,h("div",null,p.name),h("div",{class:"sub"},p.cost+" pts")),
+      h("button",{class:"b",onclick:()=>save(()=>db.doc("purchases/"+id).update({fulfilled:true}))},"Delivered"))),
+    h("h2",null,"Adjust points"),
+    h("div",{class:"card flex"},
+      h("input",{type:"text",placeholder:"Reason",value:d.blabel,style:"flex:1",oninput:e=>d.blabel=e.target.value}),
+      h("input",{type:"number",value:d.bpts,style:"width:70px",oninput:e=>d.bpts=+e.target.value}),
+      h("button",{class:"b",onclick:()=>{
+        const n=Math.abs(d.bpts)||0;if(!n)return;
+        save(()=>db.doc("awards/adj_"+uid()).set({points:n,label:d.blabel||"Bonus",ts:Date.now()}));
+        d.blabel="";render();
+      }},"Give"),
+      h("button",{class:"b g",onclick:()=>{
+        const n=Math.abs(d.bpts)||0;if(!n)return;
+        save(()=>db.doc("awards/adj_"+uid()).set({points:-n,label:d.blabel||"Deduction",ts:Date.now()}));
+        d.blabel="";render();
+      }},"Deduct"))];
+}
+function dayToggles(days,onchange){
+  return h("div",{class:"days"},DAYS.map((n,i)=>h("button",{class:days.includes(i)?"on":"",onclick:()=>{
+    const s=new Set(days);s.has(i)?s.delete(i):s.add(i);onchange([...s].sort());
+  }},n)));
+}
+function scheduleView(){
+  const d=S.draft,dk=S.sel,list=tasksOn(dk);
+  return [calendar(),h("h2",null,dayTitle(dk)),
+    !list.length&&h("p",{class:"sub"},"No tasks on this day. Add one below."),
+    list.map(t=>h("div",{class:"card"},
+      h("div",{class:"flex"},
+        h("input",{type:"text",value:t.title,style:"flex:1",onchange:e=>{t.title=e.target.value;saveTasks()}}),
+        h("button",{class:"x",onclick:()=>{S.tasks.splice(S.tasks.indexOf(t),1);saveTasks();render()}},t.date?"Delete":"Delete series")),
+      h("div",{class:"flex",style:"margin-top:6px"},
+        h("input",{type:"time",value:t.time||"",onchange:e=>{t.time=e.target.value;saveTasks()}}),
+        h("input",{type:"number",min:"0",value:t.points,style:"width:70px",onchange:e=>{t.points=+e.target.value||0;saveTasks()}}),h("span",{class:"sub"},"pts")),
+      t.date?h("div",{class:"sub"},"One-time task"):dayToggles(t.days||[],v=>{if(!v.length){toast("Pick at least one day");return}t.days=v;saveTasks();render()}))),
+    h("h2",null,"Add a task"),
+    h("div",{class:"card"},
+      h("div",{class:"flex"},
+        h("input",{type:"text",placeholder:"Task",value:d.title,style:"flex:1",oninput:e=>d.title=e.target.value}),
+        h("input",{type:"time",value:d.time,oninput:e=>d.time=e.target.value}),
+        h("input",{type:"number",min:"0",value:d.points,style:"width:70px",oninput:e=>d.points=+e.target.value}),h("span",{class:"sub"},"pts")),
+      h("label",{class:"sub",style:"display:block;margin:6px 0"},h("input",{type:"checkbox",checked:d.rep,onchange:e=>{d.rep=e.target.checked;if(d.rep)d.days=[parseKey(S.sel).getDay()];render()}})," Repeat weekly"),
+      d.rep&&dayToggles(d.days,v=>{if(!v.length)return;d.days=v;render()}),
+      h("div",{class:"sub"},d.rep?"Repeats on the days above":"Just for "+dayTitle(S.sel)),
+      h("button",{class:"b",style:"margin-top:8px",onclick:()=>{
+        if(!d.title.trim()){toast("Give the task a name");return}
+        const t={id:uid(),title:d.title.trim(),time:d.time,points:d.points||0};
+        if(d.rep)t.days=d.days.slice();else t.date=S.sel;
+        S.tasks.push(t);
+        d.title="";d.time="";saveTasks();render();
+      }},"Add task"))];
+}
+function shopEditView(){
+  const d=S.draft;
+  return [h("h2",null,"Shop"),
+    !S.items.length&&h("p",{class:"sub"},"No rewards yet. Add the first one below."),
+    S.items.map((it,i)=>h("div",{class:"card flex"},
+      h("input",{type:"text",value:it.name,style:"flex:1",onchange:e=>{it.name=e.target.value;saveItems()}}),
+      h("input",{type:"number",min:"0",value:it.cost,style:"width:70px",onchange:e=>{it.cost=+e.target.value||0;saveItems()}}),h("span",{class:"sub"},"pts"),
+      h("button",{class:"x",onclick:()=>{S.items.splice(i,1);saveItems();render()}},"Delete"))),
+    h("h2",null,"Add a reward"),
+    h("div",{class:"card flex"},
+      h("input",{type:"text",placeholder:"Reward",value:d.iname,style:"flex:1",oninput:e=>d.iname=e.target.value}),
+      h("input",{type:"number",min:"0",value:d.icost,style:"width:70px",oninput:e=>d.icost=+e.target.value}),
+      h("button",{class:"b",onclick:()=>{
+        if(!d.iname.trim()){toast("Give the reward a name");return}
+        S.items.push({id:uid(),name:d.iname.trim(),cost:d.icost||0});
+        d.iname="";saveItems();render();
+      }},"Add"))];
+}
+
+/* ---------- owner PIN ---------- */
+const pinRef=()=>db.doc("users/"+S.uid);
+async function hashPin(pin,salt){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(salt+":"+pin));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function unlock(){
+  const p=S.pinText.trim();if(!p)return;
+  let ok=false;try{ok=(await hashPin(p,S.pin.salt))===S.pin.hash}catch(e){}
+  S.pinText="";
+  if(ok){S.unlocked=true;S.tab=null}else toast("Wrong PIN");
+  render();
+}
+async function verifyOld(){
+  try{return (await hashPin(S.pinOld.trim(),S.pin.salt))===S.pin.hash}catch(e){return false}
+}
+async function setPin(){
+  if(S.pin&&!(await verifyOld())){toast("Current PIN is wrong");S.pinOld="";render();return}
+  const p=S.pinText.trim();
+  if(!/^\d{4,}$/.test(p)){toast("Use at least 4 digits");return}
+  const salt=uid()+uid();let hash;
+  try{hash=await hashPin(p,salt);await pinRef().set({salt,hash})}catch(e){toast("Couldn’t save the PIN");return}
+  S.pin={salt,hash};S.unlocked=true;S.pinMode=null;S.pinText="";S.pinOld="";toast("PIN saved");render();
+}
+async function removePin(){
+  if(!(await verifyOld())){toast("Current PIN is wrong");S.pinOld="";render();return}
+  try{await pinRef().delete()}catch(e){toast("Couldn’t remove the PIN");return}
+  S.pin=null;S.unlocked=false;S.pinMode=null;S.pinOld="";toast("PIN removed");render();
+}
+function ownerFooter(ownerMode,locked){
+  const lk=(l,f)=>h("button",{class:"x",style:"color:var(--acc)",onclick:f},l);
+  const box=(title,go,btn,old,nw=true)=>h("div",{class:"card"},h("div",{class:"sub"},title),
+    h("div",{class:"flex",style:"margin-top:6px"},
+      old&&h("input",{type:"password",inputmode:"numeric",autocomplete:"off",placeholder:"Current PIN",value:S.pinOld,style:"width:120px",oninput:e=>S.pinOld=e.target.value,onkeydown:e=>{if(e.key==="Enter")go()}}),
+      nw&&h("input",{type:"password",inputmode:"numeric",autocomplete:"off",placeholder:old?"New PIN":"PIN",value:S.pinText,style:"width:120px",oninput:e=>S.pinText=e.target.value,onkeydown:e=>{if(e.key==="Enter")go()}}),
+      h("button",{class:"b",onclick:go},btn)));
+  if(locked)return box("Owner mode is locked",unlock,"Unlock");
+  if(S.pinMode==="remove")return h("div",null,box("Enter your current PIN to remove it",removePin,"Remove",true,false),lk("Cancel",()=>{S.pinMode=null;S.pinOld="";render()}));
+  if(S.pinMode)return h("div",null,box(S.pin?"Change PIN (new PIN needs 4 or more digits)":"Choose a PIN (4 or more digits)",setPin,"Save",!!S.pin),lk("Cancel",()=>{S.pinMode=null;S.pinText="";S.pinOld="";render()}));
+  return h("p",{class:"sub",style:"margin-top:24px"},
+    ownerMode?"Owner mode · ":"Previewing client view · ",
+    lk(ownerMode?"Preview as client":"Back to owner mode",()=>{S.asClient=!S.asClient;S.tab=null;render()})," · ",
+    S.pin?[lk("Lock now",()=>{S.unlocked=false;S.asClient=false;S.tab=null;render()})," · ",
+           lk("Change PIN",()=>{S.pinMode="set";S.pinText="";S.pinOld="";render()})," · ",lk("Remove PIN",()=>{S.pinMode="remove";S.pinOld="";render()})]
+         :lk("Set PIN",()=>{S.pinMode="set";S.pinText="";render()}));
+}
+
+/* ---------- sign in ---------- */
+function doLogin(){
+  signInWithEmailAndPassword(auth,S.lemail.trim(),S.lpass).catch(()=>toast("Wrong email or password"));
+}
+function doSignOut(){signOut(auth).then(()=>location.reload())}
+function loginView(){
+  const full="width:100%;margin-bottom:8px;box-sizing:border-box";
+  return h("div",null,h("header",null,h("h1",null,"\ud83d\udc3e PuppyPoints")),
+    h("div",{class:"card",style:"margin-top:14px"},
+      h("input",{type:"text",placeholder:"Email",autocomplete:"username",value:S.lemail,style:full,oninput:e=>S.lemail=e.target.value}),
+      h("input",{type:"password",placeholder:"Password",autocomplete:"current-password",style:full,oninput:e=>S.lpass=e.target.value,onkeydown:e=>{if(e.key==="Enter")doLogin()}}),
+      h("button",{class:"b",onclick:doLogin},"Sign in")));
+}
+
+/* ---------- shell ---------- */
+function render(){
+  if(!S.user){app.replaceChildren(loginView());return}
+  if(S.loaded<5){app.replaceChildren(h("p",{class:"sub"},"Loading…"));return}
+  const locked=S.owner&&!!S.pin&&!S.unlocked;
+  const ownerMode=S.owner&&!S.asClient&&!locked;
+  const tabs=ownerMode?[["review","Review"],["schedule","Schedule"],["shop","Shop"],["log","History"]]
+                      :[["today","Calendar"],["shop","Shop"],["log","History"]];
+  if(!tabs.some(t=>t[0]===S.tab))S.tab=tabs[0][0];
+  const views={today:todayView,shop:ownerMode?shopEditView:shopView,log:logView,review:reviewView,schedule:scheduleView};
+  const pendingN=Object.keys(S.claims).filter(id=>!S.awards[id]).length;
+  app.replaceChildren(
+    h("header",null,h("h1",null,"🐾 PuppyPoints"),h("div",{class:"bal"},balance()+" pts")),
+    h("nav",null,tabs.map(([k,l])=>h("button",{class:S.tab===k?"on":"",onclick:()=>{S.tab=k;S.confirm=null;render()}},l+(k==="review"&&pendingN?" ("+pendingN+")":"")))),
+    h("div",null,views[S.tab]()),
+    S.owner&&ownerFooter(ownerMode,locked),
+    h("p",{class:"sub"},(S.user.email||"")+" \u00b7 ",h("button",{class:"x",style:"color:var(--acc)",onclick:doSignOut},"Sign out"))
+  );
+}
+
+/* ---------- boot ---------- */
+let unsubs=[];
+onAuthStateChanged(auth,async user=>{
+  unsubs.forEach(u=>u());unsubs=[];
+  Object.assign(S,{user,loaded:0,pin:null,unlocked:false,owner:false,asClient:false,tab:null,uid:null});
+  S.today=S.sel=dateKey();
+  if(!user){render();return}
+  S.uid=user.uid;
+  S.owner=!!user.email&&user.email.toLowerCase()===OWNER_EMAIL.toLowerCase();
+  if(S.owner){try{const s=await pinRef().get();S.pin=s.exists?s.data():null}catch(e){}}
+  const once=f=>{let first=true;return x=>{f(x);if(first){first=false;S.loaded++}render()}};
+  const fail=()=>toast("Connection problem. Check your Firestore rules.");
+  unsubs.push(db.doc("config/schedule").onSnapshot(once(s=>{S.tasks=(s.exists&&s.data().tasks)||[]}),fail));
+  unsubs.push(db.doc("config/shop").onSnapshot(once(s=>{S.items=(s.exists&&s.data().items)||[]}),fail));
+  for(const name of ["claims","awards","purchases"])
+    unsubs.push(db.collection(name).onSnapshot(once(q=>{const o={};q.docs.forEach(d=>o[d.id]=d.data());S[name]=o}),fail));
+  setTimeout(()=>{if(S.user&&S.loaded<5){S.loaded=5;render()}},10000);
+  render();
+});
+setInterval(()=>{const k=dateKey();if(k!==S.today){if(S.sel===S.today){S.sel=k;const t=new Date();S.cal={y:t.getFullYear(),m:t.getMonth()}}S.today=k;render()}},60000);
+</script>
+</body>
+</html>
